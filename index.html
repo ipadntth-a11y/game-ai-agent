@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GAME: KÍCH HOẠT AI AGENT - LIVE</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- GunDB Realtime Cloud Sync (Không cần API Key, đồng bộ đa thiết bị tức thì) -->
-  <script src="https://cdn.jsdelivr.net/npm/gun/gun.js"></script>
+  <!-- MQTT.js cho đồng bộ thời gian thực siêu tốc qua WebSocket -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     @keyframes pearlescentShift {
       0% { background-position: 0% 50%; }
@@ -23,7 +23,7 @@
       overflow-x: hidden;
     }
     .pearl-card {
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(255, 255, 255, 0.9);
       backdrop-filter: blur(14px);
       border: 1px solid rgba(255, 255, 255, 0.95);
       box-shadow: 0 10px 35px rgba(15, 23, 42, 0.07);
@@ -53,8 +53,8 @@
   <!-- CANVAS PHÁO HOA VINH DANH -->
   <canvas id="confettiCanvas" class="fixed inset-0 pointer-events-none z-50"></canvas>
 
-  <!-- BANNER VINH DANH NHÓM VỪA THỨC TỈNH AI AGENT (MÀN HÌNH GV) -->
-  <div id="awakenOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 pointer-events-none">
+  <!-- BANNER VINH DANH NHÓM VỪA THỨC TỈNH AI AGENT -->
+  <div id="awakenOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 pointer-events-none">
     <div class="awaken-banner bg-gradient-to-r from-indigo-600 via-purple-600 to-emerald-500 p-1 rounded-3xl shadow-2xl max-w-lg w-full">
       <div class="bg-white rounded-[22px] p-6 text-center">
         <div class="text-6xl mb-2 robot-awake">🤖⚡</div>
@@ -77,19 +77,19 @@
   <!-- =========================================================
        GIAO DIỆN 1: MÀN HÌNH GIÁO VIÊN / MÁY CHIẾU (HOST VIEW)
        ========================================================= -->
-  <div id="hostView" class="hidden max-w-6xl mx-auto">
+  <div id="hostView" class="max-w-6xl mx-auto">
     <div class="pearl-card rounded-2xl p-4 md:p-5 mb-5 flex flex-wrap items-center justify-between gap-4">
       <div>
-        <div class="flex items-center gap-2">
-          <span class="inline-block w-3 h-3 rounded-full bg-emerald-500 live-dot"></span>
-          <span id="syncStatusText" class="text-xs font-bold uppercase tracking-wider text-emerald-700">Đang kết nối máy chủ Live...</span>
-          <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-xs font-mono font-bold" id="roomCodeBadge">MÃ PHÒNG: ----</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="liveDot" class="inline-block w-3 h-3 rounded-full bg-amber-500 live-dot"></span>
+          <span id="syncStatusText" class="text-xs font-bold uppercase tracking-wider text-amber-700">Đang kết nối kênh Live...</span>
+          <span class="px-2.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-xs font-mono font-extrabold" id="roomCodeBadge">MÃ PHÒNG: ----</span>
         </div>
         <h1 class="text-2xl md:text-3xl font-black text-slate-900 mt-1">🎮 GAME: KÍCH HOẠT AI AGENT</h1>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button onclick="toggleHostMusic()" id="hostMusicBtn" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs border border-amber-300 shadow-xs">
+        <button onclick="toggleHostMusic()" id="hostMusicBtn" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs border border-amber-300 shadow-sm">
           🎵 Nhạc nền & Hiệu ứng: BẬT
         </button>
         <button onclick="openAnswerModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow">
@@ -109,9 +109,673 @@
           <ol class="space-y-1.5 text-xs text-slate-700 font-medium mb-3">
             <li>1️⃣ <b>Quét mã QR</b> bằng camera điện thoại (vào thẳng giao diện nhóm)</li>
             <li>2️⃣ <b>Nhập tên nhóm</b> & bấm <b>Bắt đầu tính giờ</b></li>
-            <li>3️⃣ <b>Lắp 7 bước quy trình</b> + <b>Xử lý 3 Thẻ sự cố</b> $\rightarrow$ Bấm <b>NỘP BÀI</b></li>
+            <li>3️⃣ <b>Lắp 7 bước quy trình</b> + <b>Xử lý 3 Thẻ sự cố</b> &rarr; Bấm <b>NỘP BÀI</b></li>
           </ol>
 
           <div class="bg-white rounded-2xl p-4 border-2 border-indigo-100 flex flex-col items-center shadow-inner">
             <img id="qrImage" src="" alt="QR Tham gia Game" class="w-48 h-48 object-contain rounded-lg" />
-            <div
+            <div class="mt-2 text-[11px] text-slate-500 text-center break-all" id="playerUrlText"></div>
+            <div class="flex gap-2 mt-3 w-full">
+              <button onclick="zoomQR()" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">
+                🔍 Phóng to QR
+              </button>
+              <button onclick="copyPlayerLink()" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs">
+                📋 Copy Link HS
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- DANH SÁCH CÁC AI AGENT ĐÃ THỨC TỈNH -->
+        <div class="mt-4 p-4 rounded-2xl bg-gradient-to-br from-indigo-50 to-emerald-50 border border-indigo-200">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase text-indigo-900">⚡ CÁC AI AGENT ĐÃ THỨC TỈNH (100Đ)</span>
+            <span id="awakeCountBadge" class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-bold">0 nhóm</span>
+          </div>
+          <div id="awakeTeamsList" class="flex flex-wrap gap-1.5 min-h-[32px] items-center text-xs text-slate-500">
+            Chưa có nhóm nào đánh thức được AI Agent...
+          </div>
+        </div>
+      </div>
+
+      <!-- CỘT PHẢI: BẢNG XẾP HẠNG TRỰC TIẾP -->
+      <div class="lg:col-span-7 pearl-card rounded-2xl p-5 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-800">🏆 BẢNG XẾP HẠNG TRỰC TIẾP (LIVE)</h2>
+            <p class="text-xs text-slate-500">Tự động cập nhật ngay khi học sinh đăng nhập và nộp bài</p>
+          </div>
+          <span id="teamCountBadge" class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-extrabold">0 nhóm tham gia</span>
+        </div>
+
+        <div class="overflow-x-auto flex-1">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b-2 border-slate-200 text-xs uppercase text-slate-500">
+                <th class="py-2.5 px-2">Hạng</th>
+                <th class="py-2.5 px-2">Tên Nhóm</th>
+                <th class="py-2.5 px-2">Trạng thái AI Agent</th>
+                <th class="py-2.5 px-2 text-right">Điểm</th>
+                <th class="py-2.5 px-2 text-right">Thời gian</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboardBody" class="divide-y divide-slate-100 text-sm">
+              <tr>
+                <td colspan="5" class="py-14 text-center text-slate-400">
+                  Đang chờ các nhóm quét mã QR và nhập tên...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       GIAO DIỆN 2: MÀN HÌNH HỌC SINH (PLAYER VIEW - KHÓA ĐÁP ÁN)
+       ========================================================= -->
+  <div id="playerView" class="hidden max-w-xl mx-auto pb-12">
+    <!-- BƯỚC 1: ĐĂNG NHẬP TÊN NHÓM -->
+    <div id="playerLoginCard" class="pearl-card rounded-3xl p-6 md:p-8 mt-5 text-center">
+      <div class="text-5xl mb-2">🤖</div>
+      <span class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-extrabold uppercase">Khu vực thi đấu Học sinh</span>
+      <h1 class="text-2xl font-black text-slate-900 mt-2">KÍCH HOẠT AI AGENT</h1>
+      <p class="text-xs text-slate-600 mt-1 mb-5">Nhập tên nhóm của bạn để kết nối lên Bảng xếp hạng Giáo viên và bắt đầu tính giờ!</p>
+
+      <input id="teamNameInput" type="text" maxlength="25" placeholder="Nhập tên nhóm (VD: Nhóm 1 - Tia Chớp)"
+        class="w-full px-4 py-3.5 rounded-2xl border-2 border-indigo-200 focus:border-indigo-500 focus:outline-none text-center font-bold text-slate-900 text-base bg-white mb-4" />
+
+      <button onclick="startPlayerGame()" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base shadow-lg transition">
+        🚀 VÀO PHÒNG & BẮT ĐẦU TÍNH GIỜ
+      </button>
+    </div>
+
+    <!-- BƯỚC 2: KHU VỰC LẮP RÁP & XỬ LÝ SỰ CỐ -->
+    <div id="playerGameCard" class="hidden space-y-4">
+      <div class="pearl-card rounded-2xl p-3.5 flex items-center justify-between sticky top-2 z-30">
+        <div>
+          <div class="text-[11px] text-slate-500 font-bold">Đang thi đấu:</div>
+          <div id="displayTeamName" class="font-extrabold text-indigo-700 text-sm">Nhóm 1</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="px-3 py-1 rounded-xl bg-amber-100 text-amber-900 font-mono font-extrabold text-base" id="playerTimer">
+            0.0s
+          </div>
+          <button onclick="togglePlayerMusic()" id="playerMusicBtn" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-xs border border-indigo-200">
+            🎵 Nhạc: BẬT
+          </button>
+        </div>
+      </div>
+
+      <!-- PHẦN 1: LẮP RÁP 7 BƯỚC -->
+      <div class="pearl-card rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-extrabold text-slate-800 text-sm">🧩 PHẦN 1: SẮP XẾP QUY TRÌNH (7 BƯỚC)</h2>
+          <button onclick="resetSelectedSteps()" class="text-xs font-bold text-rose-600 hover:underline">↺ Xóa xếp lại</button>
+        </div>
+        <p class="text-xs text-slate-600 mb-3">Chạm lần lượt vào các mảnh ghép theo đúng thứ tự hoạt động của AI Agent (gồm cả vị trí <b>Vòng lặp quay lại</b>):</p>
+
+        <div id="selectedSlots" class="space-y-2 mb-4 bg-slate-50/90 p-3 rounded-xl border border-dashed border-indigo-300 min-h-[110px]">
+          <div class="text-xs text-slate-400 text-center py-6">Chưa chọn mảnh ghép nào. Hãy chạm vào các thẻ bên dưới!</div>
+        </div>
+
+        <div id="shuffledPool" class="grid grid-cols-1 gap-2"></div>
+      </div>
+
+      <!-- PHẦN 2: 3 THẺ SỰ CỐ -->
+      <div class="pearl-card rounded-2xl p-4 space-y-3">
+        <h2 class="font-extrabold text-slate-800 text-sm">⚡ PHẦN 2: XỬ LÝ TÌNH HUỐNG SỰ CỐ</h2>
+
+        <div class="p-3 rounded-xl bg-white border border-slate-200">
+          <div class="text-xs font-bold text-rose-600 mb-1">Thẻ sự cố 1: Không tìm được quán trà sữa phù hợp.</div>
+          <div class="text-xs text-slate-700 font-semibold mb-2">AI Agent làm gì tiếp theo?</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="selectIncident(1, 'A', this)" class="inc-btn-1 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left">A. Kết thúc</button>
+            <button type="button" onclick="selectIncident(1, 'B', this)" class="inc-btn-1 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left">B. Quay lại tìm tiếp</button>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-white border border-slate-200">
+          <div class="text-xs font-bold text-rose-600 mb-1">Thẻ sự cố 2: Chi phí vượt ngân sách.</div>
+          <div class="text-xs text-slate-700 font-semibold mb-2">AI Agent làm gì tiếp theo?</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="selectIncident(2, 'A', this)" class="inc-btn-2 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left">A. Báo lỗi</button>
+            <button type="button" onclick="selectIncident(2, 'B', this)" class="inc-btn-2 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left">B. Tìm phương án khác</button>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-white border border-slate-200">
+          <div class="text-xs font-bold text-rose-600 mb-1">Thẻ sự cố 3: Thông tin chưa đủ.</div>
+          <div class="text-xs text-slate-700 font-semibold mb-2">AI Agent làm gì tiếp theo?</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="selectIncident(3, 'A', this)" class="inc-btn-3 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left">A. Dừng lại</button>
+            <button type="button" onclick="selectIncident(3, 'B', this)" class="inc-btn-3 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left">B. Tìm thêm dữ liệu</button>
+          </div>
+        </div>
+      </div>
+
+      <button id="submitBtn" onclick="submitPlayerAnswer()" class="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-xl transition">
+        🚀 NỘP BÀI LÊN BẢNG XẾP HẠNG
+      </button>
+    </div>
+
+    <!-- BƯỚC 3: KẾT QUẢ SAU KHI NỘP -->
+    <div id="playerResultCard" class="hidden pearl-card rounded-3xl p-6 text-center mt-6">
+      <div id="resEmoji" class="text-6xl mb-3">🤖</div>
+      <div id="resBadge" class="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold uppercase">ĐÃ GỬI LÊN BẢNG XẾP HẠNG</div>
+      <h2 id="resTitle" class="text-2xl font-extrabold text-slate-900 mt-2">Đã nộp bài thành công!</h2>
+      <p id="resDesc" class="text-sm text-slate-600 mt-1 mb-5">Hãy nhìn lên màn hình máy chiếu của Giáo viên để xem thứ hạng của nhóm mình!</p>
+
+      <div class="grid grid-cols-2 gap-3 mb-5">
+        <div class="p-4 rounded-2xl bg-indigo-50 border border-indigo-100">
+          <div class="text-xs text-indigo-600 font-bold">ĐIỂM SỐ CỦA NHÓM</div>
+          <div id="resScore" class="text-3xl font-extrabold text-indigo-900 mt-1">100/100</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-amber-50 border border-amber-100">
+          <div class="text-xs text-amber-600 font-bold">THỜI GIAN</div>
+          <div id="resTime" class="text-3xl font-extrabold text-amber-900 mt-1">18.4s</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PHÓNG TO QR (CHỈ GIÁO VIÊN) -->
+  <div id="qrModal" class="hidden fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
+    <div class="bg-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl" onclick="event.stopPropagation()">
+      <h3 class="font-extrabold text-lg text-slate-900 mb-2">📱 QUÉT MÃ ĐỂ VÀO GAME</h3>
+      <img id="qrModalImg" src="" class="w-72 h-72 mx-auto object-contain" />
+      <p class="text-xs text-slate-500 mt-2">Học sinh quét mã sẽ vào thẳng giao diện Nhập tên nhóm</p>
+      <button onclick="document.getElementById('qrModal').classList.add('hidden')" class="mt-4 w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm">Đóng</button>
+    </div>
+  </div>
+
+  <!-- MODAL SƠ ĐỒ ĐÁP ÁN CHUẨN (CHỈ GIÁO VIÊN) -->
+  <div id="answerModal" class="hidden fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
+    <div class="bg-white rounded-3xl p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl" onclick="event.stopPropagation()">
+      <div class="flex justify-between items-center border-b pb-3 mb-4">
+        <h3 class="font-extrabold text-lg text-emerald-700">✅ SƠ ĐỒ ĐÁP ÁN CHUẨN AI AGENT</h3>
+        <button onclick="document.getElementById('answerModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
+      </div>
+      <div class="space-y-2 text-center text-sm font-bold">
+        <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">1. 🎯 Nhận mục tiêu</div>
+        <div>↓</div>
+        <div class="p-2.5 rounded-xl bg-purple-50 border border-purple-200">2. 🧠 Lập kế hoạch</div>
+        <div>↓</div>
+        <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">3. 🛠️ Tìm kiếm thông tin</div>
+        <div>↓</div>
+        <div class="p-2.5 rounded-xl bg-sky-50 border border-sky-200">4. 💾 Ghi nhớ kết quả</div>
+        <div>↓</div>
+        <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200">5. ✅ Đánh giá kết quả</div>
+        <div>↓</div>
+        <div class="p-3 rounded-xl bg-rose-50 border-2 border-dashed border-rose-300 text-rose-800">
+          6. ↺ Đã đạt mục tiêu? (Chưa đạt &rarr; Quay lại lập kế hoạch / tìm kiếm thêm)
+        </div>
+        <div>↓ (Đã đạt)</div>
+        <div class="p-2.5 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-900">7. 🏆 Hoàn thành nhiệm vụ</div>
+      </div>
+      <div class="mt-4 p-3 rounded-xl bg-slate-50 text-xs text-slate-700">
+        <b>Đáp án 3 Thẻ sự cố:</b> Thẻ 1 (<b>B</b> - Quay lại tìm tiếp) • Thẻ 2 (<b>B</b> - Tìm phương án khác) • Thẻ 3 (<b>B</b> - Tìm thêm dữ liệu).
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. XÁC ĐỊNH VAI TRÒ & HIỂN THỊ GIAO DIỆN NGAY LẬP TỨC
+    // =========================================================
+    const urlParams = new URLSearchParams(window.location.search);
+    const isPlayerMode = urlParams.get('mode') === 'player';
+
+    let roomId = urlParams.get('room') || localStorage.getItem('ai_agent_active_room');
+    if (!roomId) {
+      roomId = Math.floor(1000 + Math.random() * 9000).toString();
+      localStorage.setItem('ai_agent_active_room', roomId);
+    }
+
+    if (isPlayerMode) {
+      document.getElementById('hostView').style.display = 'none';
+      document.getElementById('playerView').classList.remove('hidden');
+      document.getElementById('answerModal')?.remove();
+    } else {
+      document.getElementById('playerView')?.remove();
+      document.getElementById('roomCodeBadge').innerText = `MÃ PHÒNG: ${roomId}`;
+      const baseUrl = window.location.origin + window.location.pathname;
+      const playerUrl = `${baseUrl}?mode=player&room=${roomId}`;
+      const qrApi = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(playerUrl)}`;
+      document.getElementById('qrImage').src = qrApi;
+      document.getElementById('qrModalImg').src = qrApi;
+      document.getElementById('playerUrlText').innerText = playerUrl;
+    }
+
+    // =========================================================
+    // 2. KẾT NỐI ĐỒNG BỘ THỜI GIAN THỰC QUA MQTT WEBSOCKET
+    // =========================================================
+    const topicName = `vn/edu/aiagent/game2026/room_${roomId}`;
+    let mqttClient = null;
+    try {
+      if (window.mqtt) {
+        mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+          clientId: 'ai_game_' + Math.random().toString(16).substr(2, 8),
+          clean: true,
+          reconnectPeriod: 2000
+        });
+      }
+    } catch (err) {
+      console.warn("MQTT init fallback:", err);
+    }
+
+    function publishTeamUpdate(payload) {
+      // Lưu dự phòng cục bộ
+      const localKey = `ai_agent_room_${roomId}`;
+      const localList = JSON.parse(localStorage.getItem(localKey) || '[]');
+      const idx = localList.findIndex(x => x.id === payload.id);
+      if (idx >= 0) localList[idx] = payload; else localList.push(payload);
+      localStorage.setItem(localKey, JSON.stringify(localList));
+
+      // Gửi qua mạng tới màn hình Giáo viên
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(topicName, JSON.stringify(payload), { qos: 1 });
+      }
+    }
+
+    // =========================================================
+    // 3. HỆ THỐNG NHẠC NỀN & HIỆU ỨNG ÂM THANH (WEB AUDIO API)
+    // =========================================================
+    let audioCtx = null;
+    let musicEnabled = true;
+    let bgmTimer = null;
+
+    function ensureAudio() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) {}
+    }
+
+    function playNote(freq, type = 'sine', duration = 0.15, vol = 0.15, delay = 0) {
+      if (!musicEnabled) return;
+      ensureAudio();
+      if (!audioCtx) return;
+      const t = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + duration);
+    }
+
+    function startBGM(isHost = false) {
+      if (bgmTimer) clearInterval(bgmTimer);
+      const notes = isHost
+        ? [261.63, 329.63, 392.00, 523.25, 392.00, 329.63]
+        : [392.00, 440.00, 523.25, 659.25, 523.25, 440.00];
+      let step = 0;
+      bgmTimer = setInterval(() => {
+        if (!musicEnabled) return;
+        playNote(notes[step % notes.length], 'sine', 0.22, isHost ? 0.04 : 0.05);
+        step++;
+      }, isHost ? 450 : 320);
+    }
+
+    function playFanfare() {
+      playNote(523.25, 'triangle', 0.18, 0.22, 0.00);
+      playNote(659.25, 'triangle', 0.18, 0.22, 0.14);
+      playNote(783.99, 'triangle', 0.18, 0.22, 0.28);
+      playNote(1046.50, 'triangle', 0.55, 0.28, 0.42);
+    }
+
+    function launchConfetti() {
+      const canvas = document.getElementById('confettiCanvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const pieces = Array.from({ length: 90 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height - canvas.height,
+        r: Math.random() * 7 + 4,
+        c: ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#3b82f6'][Math.floor(Math.random() * 5)],
+        vy: Math.random() * 4 + 3,
+        vx: (Math.random() - 0.5) * 3
+      }));
+      let frames = 0;
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        pieces.forEach(p => {
+          p.y += p.vy;
+          p.x += p.vx;
+          ctx.fillStyle = p.c;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        frames++;
+        if (frames < 140) requestAnimationFrame(draw);
+        else ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      draw();
+    }
+
+    // =========================================================
+    // 4. LOGIC MÀN HÌNH GIÁO VIÊN (HOST)
+    // =========================================================
+    const teamsMap = new Map();
+    const announcedAwakeIds = new Set();
+
+    function handleIncomingTeamData(data) {
+      if (!data || !data.id || !data.name) return;
+      const prev = teamsMap.get(data.id);
+      teamsMap.set(data.id, data);
+
+      if (!prev) {
+        playNote(587.33, 'sine', 0.15, 0.18);
+        showHostToast(`⚡ ${data.name} vừa tham gia phòng!`);
+      }
+
+      if ((!prev || prev.status !== 'done') && data.status === 'done') {
+        if (data.score === 100 && !announcedAwakeIds.has(data.id)) {
+          announcedAwakeIds.add(data.id);
+          triggerAwakenCelebration(data);
+        } else {
+          playNote(783.99, 'triangle', 0.25, 0.2);
+          showHostToast(`📩 ${data.name} đã nộp bài: ${data.score}đ (${(data.timeMs / 1000).toFixed(1)}s)`);
+        }
+      }
+      renderLeaderboard();
+    }
+
+    if (!isPlayerMode) {
+      document.body.addEventListener('click', () => {
+        if (!bgmTimer) startBGM(true);
+      }, { once: true });
+
+      if (mqttClient) {
+        mqttClient.on('connect', () => {
+          document.getElementById('liveDot').className = "inline-block w-3 h-3 rounded-full bg-emerald-500 live-dot";
+          document.getElementById('syncStatusText').className = "text-xs font-bold uppercase tracking-wider text-emerald-700";
+          document.getElementById('syncStatusText').innerText = "● LIVE • ĐÃ KẾT NỐI MÁY CHỦ THỜI GIAN THỰC";
+          mqttClient.subscribe(topicName);
+        });
+
+        mqttClient.on('message', (topic, message) => {
+          try {
+            const data = JSON.parse(message.toString());
+            handleIncomingTeamData(data);
+          } catch (e) {}
+        });
+      }
+
+      // Đồng bộ thêm qua localStorage nếu test nhiều tab cùng 1 máy tính
+      window.addEventListener('storage', (e) => {
+        if (e.key === `ai_agent_room_${roomId}` && e.newValue) {
+          const list = JSON.parse(e.newValue);
+          list.forEach(item => handleIncomingTeamData(item));
+        }
+      });
+    }
+
+    function triggerAwakenCelebration(team) {
+      playFanfare();
+      launchConfetti();
+      const overlay = document.getElementById('awakenOverlay');
+      document.getElementById('awakenTeamTitle').innerText = `AI AGENT CỦA "${team.name.toUpperCase()}" ĐÃ THỨC TỈNH!`;
+      document.getElementById('awakenTeamSub').innerText = `Kích hoạt chuẩn xác 100% quy trình trong ${(team.timeMs / 1000).toFixed(1)} giây!`;
+      overlay.classList.remove('hidden');
+      setTimeout(() => overlay.classList.add('hidden'), 4500);
+    }
+
+    function renderLeaderboard() {
+      const teams = Array.from(teamsMap.values());
+      document.getElementById('teamCountBadge').innerText = `${teams.length} nhóm tham gia`;
+
+      const awakeTeams = teams
+        .filter(t => t.status === 'done' && t.score === 100)
+        .sort((a, b) => (a.timeMs || 999999) - (b.timeMs || 999999));
+
+      document.getElementById('awakeCountBadge').innerText = `${awakeTeams.length} nhóm`;
+      const awakeListEl = document.getElementById('awakeTeamsList');
+      if (awakeTeams.length > 0) {
+        awakeListEl.innerHTML = awakeTeams.map(t => `
+          <span class="px-2.5 py-1 rounded-xl bg-emerald-600 text-white font-extrabold text-xs shadow-sm flex items-center gap-1">
+            🤖⚡ ${t.name} (${(t.timeMs / 1000).toFixed(1)}s)
+          </span>
+        `).join('');
+      }
+
+      teams.sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'done' ? -1 : 1;
+        if (b.score !== a.score) return b.score - a.score;
+        return (a.timeMs || 999999) - (b.timeMs || 999999);
+      });
+
+      const tbody = document.getElementById('leaderboardBody');
+      if (teams.length === 0) return;
+
+      tbody.innerHTML = teams.map((t, idx) => {
+        const medal = t.status === 'done' ? (idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`) : '⏳';
+        let statusHtml = `<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">⏳ Đang lắp ráp...</span>`;
+        if (t.status === 'done') {
+          statusHtml = t.score === 100
+            ? `<span class="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs font-extrabold shadow-sm">🤖⚡ AI AGENT ĐÃ THỨC TỈNH!</span>`
+            : `<span class="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">💤 Chưa đủ 100đ để thức tỉnh</span>`;
+        }
+        const timeStr = t.status === 'done' ? `${(t.timeMs / 1000).toFixed(1)}s` : '--';
+        return `
+          <tr class="${t.status === 'done' && t.score === 100 ? 'bg-emerald-50/70' : ''}">
+            <td class="py-3 px-2 text-base font-bold">${medal}</td>
+            <td class="py-3 px-2 font-extrabold text-slate-900">${t.name}</td>
+            <td class="py-3 px-2">${statusHtml}</td>
+            <td class="py-3 px-2 text-right font-black text-indigo-700">${t.status === 'done' ? t.score + 'đ' : '-'}</td>
+            <td class="py-3 px-2 text-right font-mono text-xs font-bold text-slate-600">${timeStr}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    window.toggleHostMusic = () => {
+      musicEnabled = !musicEnabled;
+      if (musicEnabled && !bgmTimer) startBGM(true);
+      document.getElementById('hostMusicBtn').innerText = musicEnabled
+        ? "🎵 Nhạc nền & Hiệu ứng: BẬT"
+        : "🔇 Nhạc nền & Hiệu ứng: TẮT";
+    };
+    window.zoomQR = () => document.getElementById('qrModal').classList.remove('hidden');
+    window.openAnswerModal = () => document.getElementById('answerModal').classList.remove('hidden');
+    window.copyPlayerLink = () => {
+      navigator.clipboard.writeText(document.getElementById('playerUrlText').innerText);
+      showHostToast("📋 Đã sao chép link vào phòng cho Học sinh!");
+    };
+    window.newRoomSession = () => {
+      const newCode = Math.floor(1000 + Math.random() * 9000).toString();
+      localStorage.setItem('ai_agent_active_room', newCode);
+      window.location.href = `${window.location.origin}${window.location.pathname}?room=${newCode}`;
+    };
+
+    function showHostToast(msg) {
+      const box = document.getElementById('toastContainer');
+      const item = document.createElement('div');
+      item.className = "bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl text-xs font-bold border border-slate-700";
+      item.innerText = msg;
+      box.appendChild(item);
+      setTimeout(() => item.remove(), 4000);
+    }
+
+    // =========================================================
+    // 5. LOGIC MÀN HÌNH HỌC SINH (PLAYER)
+    // =========================================================
+    const CORRECT_SEQUENCE = [
+      { id: 'goal', label: '🎯 Nhận mục tiêu' },
+      { id: 'plan', label: '🧠 Lập kế hoạch' },
+      { id: 'tool', label: '🛠️ Tìm kiếm thông tin' },
+      { id: 'mem',  label: '💾 Ghi nhớ kết quả' },
+      { id: 'eval', label: '✅ Đánh giá kết quả' },
+      { id: 'loop', label: '↺ Vòng lặp: Chưa đạt → Quay lại lập kế hoạch / tìm thêm' },
+      { id: 'done', label: '🏆 Hoàn thành nhiệm vụ' }
+    ];
+
+    let selectedSteps = [];
+    let incidentAnswers = { 1: null, 2: null, 3: null };
+    let playerTeamId = null;
+    let playerTeamName = "";
+    let startTime = 0;
+    let timerInterval = null;
+
+    window.togglePlayerMusic = () => {
+      musicEnabled = !musicEnabled;
+      document.getElementById('playerMusicBtn').innerText = musicEnabled ? "🎵 Nhạc: BẬT" : "🔇 Nhạc: TẮT";
+    };
+
+    window.startPlayerGame = () => {
+      const input = document.getElementById('teamNameInput').value.trim();
+      if (!input) {
+        alert("Vui lòng nhập tên nhóm trước khi bắt đầu!");
+        return;
+      }
+      ensureAudio();
+      startBGM(false);
+      playNote(523.25, 'triangle', 0.15, 0.2, 0);
+      playNote(659.25, 'triangle', 0.2, 0.2, 0.1);
+
+      playerTeamName = input;
+      playerTeamId = 't_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+
+      document.getElementById('playerLoginCard').classList.add('hidden');
+      document.getElementById('playerGameCard').classList.remove('hidden');
+      document.getElementById('displayTeamName').innerText = playerTeamName;
+
+      renderShuffledPool();
+      startTime = Date.now();
+      timerInterval = setInterval(() => {
+        const elapsed = (Date.now() - startTime) / 1000;
+        document.getElementById('playerTimer').innerText = elapsed.toFixed(1) + 's';
+      }, 100);
+
+      publishTeamUpdate({
+        id: playerTeamId,
+        name: playerTeamName,
+        status: 'playing',
+        score: 0,
+        timeMs: 0
+      });
+    };
+
+    function renderShuffledPool() {
+      const pool = [...CORRECT_SEQUENCE].sort(() => Math.random() - 0.5);
+      document.getElementById('shuffledPool').innerHTML = pool.map(item => `
+        <button type="button" id="pool_${item.id}" onclick="pickStep('${item.id}')"
+          class="piece-btn w-full p-3 rounded-xl bg-white border-2 border-slate-200 hover:border-indigo-400 text-left font-bold text-xs text-slate-800 shadow-sm flex items-center justify-between">
+          <span>${item.label}</span>
+          <span class="text-indigo-600 font-extrabold">+ Chọn</span>
+        </button>
+      `).join('');
+    }
+
+    window.pickStep = (id) => {
+      if (selectedSteps.includes(id)) return;
+      playNote(620, 'triangle', 0.09, 0.18);
+      selectedSteps.push(id);
+      const btn = document.getElementById('pool_' + id);
+      if (btn) btn.classList.add('opacity-30', 'pointer-events-none');
+      renderSelectedSlots();
+    };
+
+    window.resetSelectedSteps = () => {
+      playNote(310, 'sawtooth', 0.12, 0.15);
+      selectedSteps = [];
+      document.querySelectorAll('[id^="pool_"]').forEach(el => el.classList.remove('opacity-30', 'pointer-events-none'));
+      renderSelectedSlots();
+    };
+
+    function renderSelectedSlots() {
+      const box = document.getElementById('selectedSlots');
+      if (selectedSteps.length === 0) {
+        box.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Chưa chọn mảnh ghép nào. Hãy chạm vào các thẻ bên dưới!</div>`;
+        return;
+      }
+      box.innerHTML = selectedSteps.map((id, i) => {
+        const obj = CORRECT_SEQUENCE.find(x => x.id === id);
+        return `
+          <div class="p-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center justify-between shadow-sm">
+            <span>Bước ${i + 1}: ${obj.label}</span>
+            <span class="text-indigo-200 text-[10px]">✓</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.selectIncident = (qNum, ans, btnEl) => {
+      playNote(540, 'sine', 0.09, 0.18);
+      incidentAnswers[qNum] = ans;
+      document.querySelectorAll(`.inc-btn-${qNum}`).forEach(b => {
+        b.classList.remove('bg-indigo-600', 'text-white', 'border-indigo-600');
+        b.classList.add('border-slate-200');
+      });
+      btnEl.classList.remove('border-slate-200');
+      btnEl.classList.add('bg-indigo-600', 'text-white', 'border-indigo-600');
+    };
+
+    window.submitPlayerAnswer = () => {
+      if (selectedSteps.length < 7) {
+        alert("Nhóm bạn chưa xếp đủ 7 bước quy trình!");
+        return;
+      }
+      if (!incidentAnswers[1] || !incidentAnswers[2] || !incidentAnswers[3]) {
+        alert("Nhóm bạn chưa trả lời đủ 3 Thẻ sự cố ở Phần 2!");
+        return;
+      }
+
+      const submitBtn = document.getElementById('submitBtn');
+      submitBtn.disabled = true;
+      submitBtn.innerText = "⏳ Đang gửi kết quả lên máy chiếu...";
+
+      clearInterval(timerInterval);
+      if (bgmTimer) clearInterval(bgmTimer);
+      const timeMs = Date.now() - startTime;
+
+      let correctCount = 0;
+      CORRECT_SEQUENCE.forEach((item, idx) => {
+        if (selectedSteps[idx] === item.id) correctCount++;
+      });
+      let score = Math.round((correctCount / 7) * 70);
+      if (incidentAnswers[1] === 'B') score += 10;
+      if (incidentAnswers[2] === 'B') score += 10;
+      if (incidentAnswers[3] === 'B') score += 10;
+
+      const payload = {
+        id: playerTeamId,
+        name: playerTeamName,
+        status: 'done',
+        score: score,
+        timeMs: timeMs
+      };
+      publishTeamUpdate(payload);
+      // Gửi nhắc lại sau 600ms để đảm bảo 100% gói tin tới máy chiếu kể cả khi sóng yếu
+      setTimeout(() => publishTeamUpdate(payload), 600);
+
+      if (score === 100) {
+        playFanfare();
+        launchConfetti();
+        document.getElementById('resEmoji').innerText = "🤖⚡";
+        document.getElementById('resTitle').innerText = "AI AGENT CỦA NHÓM ĐÃ THỨC TỈNH!";
+        document.getElementById('resBadge').innerText = "XUẤT SẮC • KÍCH HOẠT 100%";
+      } else {
+        playNote(440, 'triangle', 0.2, 0.2, 0);
+        playNote(523.25, 'triangle', 0.3, 0.2, 0.15);
+        document.getElementById('resEmoji').innerText = "🤖💤";
+        document.getElementById('resTitle').innerText = "Đã nộp bài lên Bảng xếp hạng!";
+        document.getElementById('resBadge').innerText = "CHƯA ĐỦ 100Đ ĐỂ ĐÁNH THỨC AGENT";
+      }
+
+      document.getElementById('playerGameCard').classList.add('hidden');
+      document.getElementById('playerResultCard').classList.remove('hidden');
+      document.getElementById('resScore').innerText = `${score}/100`;
+      document.getElementById('resTime').innerText = `${(timeMs / 1000).toFixed(1)}s`;
+    };
+  </script>
+</body>
+</html>
