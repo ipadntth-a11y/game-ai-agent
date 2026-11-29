@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GAME: KÍCH HOẠT AI AGENT</title>
+  <title>GAME: KÍCH HOẠT AI AGENT - LIVE</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- GunDB Realtime Cloud Sync (Không cần API Key, đồng bộ đa thiết bị tức thì) -->
+  <script src="https://cdn.jsdelivr.net/npm/gun/gun.js"></script>
   <style>
     @keyframes pearlescentShift {
       0% { background-position: 0% 50%; }
@@ -18,638 +20,98 @@
       color: #0F172A;
       font-family: 'Segoe UI', system-ui, sans-serif;
       min-height: 100vh;
+      overflow-x: hidden;
     }
     .pearl-card {
-      background: rgba(255, 255, 255, 0.85);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(255, 255, 255, 0.9);
-      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      box-shadow: 0 10px 35px rgba(15, 23, 42, 0.07);
     }
-    .piece-btn {
-      transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-    }
+    .piece-btn { transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1); }
     .piece-btn:active { transform: scale(0.96); }
     @keyframes pulseLive {
       0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(1.25); }
+      50% { opacity: 0.4; transform: scale(1.3); }
     }
-    .live-dot { animation: pulseLive 1.4s infinite; }
-    @keyframes toastSlide {
-      from { opacity: 0; transform: translateX(30px); }
-      to { opacity: 1; transform: translateX(0); }
+    .live-dot { animation: pulseLive 1.2s infinite; }
+    @keyframes awakenPop {
+      0% { opacity: 0; transform: scale(0.6) translateY(30px); }
+      70% { opacity: 1; transform: scale(1.05) translateY(-5px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
     }
-    .toast-item { animation: toastSlide 0.35s ease-out; }
+    .awaken-banner { animation: awakenPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+    @keyframes robotFloat {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-6px) rotate(3deg); }
+    }
+    .robot-awake { animation: robotFloat 2s ease-in-out infinite; }
   </style>
 </head>
 <body class="p-3 md:p-6">
 
-  <!-- TOAST THÔNG BÁO LIVE (CHỈ HIỆN Ở GIÁO VIÊN) -->
-  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs"></div>
+  <!-- CANVAS PHÁO HOA VINH DANH -->
+  <canvas id="confettiCanvas" class="fixed inset-0 pointer-events-none z-50"></canvas>
+
+  <!-- BANNER VINH DANH NHÓM VỪA THỨC TỈNH AI AGENT (MÀN HÌNH GV) -->
+  <div id="awakenOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 pointer-events-none">
+    <div class="awaken-banner bg-gradient-to-r from-indigo-600 via-purple-600 to-emerald-500 p-1 rounded-3xl shadow-2xl max-w-lg w-full">
+      <div class="bg-white rounded-[22px] p-6 text-center">
+        <div class="text-6xl mb-2 robot-awake">🤖⚡</div>
+        <div class="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold uppercase tracking-wider">
+          KÍCH HOẠT THÀNH CÔNG • 100 ĐIỂM
+        </div>
+        <h2 id="awakenTeamTitle" class="text-2xl md:text-3xl font-black text-slate-900 mt-2">
+          AI AGENT CỦA NHÓM 1 ĐÃ THỨC TỈNH!
+        </h2>
+        <p id="awakenTeamSub" class="text-sm font-bold text-indigo-600 mt-1">
+          Hoàn thành xuất sắc quy trình trong 18.4 giây!
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST THÔNG BÁO GÓC PHẢI -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-40 flex flex-col gap-2 pointer-events-none max-w-xs"></div>
 
   <!-- =========================================================
        GIAO DIỆN 1: MÀN HÌNH GIÁO VIÊN / MÁY CHIẾU (HOST VIEW)
        ========================================================= -->
   <div id="hostView" class="hidden max-w-6xl mx-auto">
-    <div class="pearl-card rounded-2xl p-4 md:p-6 mb-5 flex flex-wrap items-center justify-between gap-4">
+    <div class="pearl-card rounded-2xl p-4 md:p-5 mb-5 flex flex-wrap items-center justify-between gap-4">
       <div>
         <div class="flex items-center gap-2">
-          <span class="inline-block w-3 h-3 rounded-full bg-rose-500 live-dot"></span>
-          <span class="text-xs font-bold uppercase tracking-wider text-rose-600">Đấu trường Trực tiếp • Màn hình Giáo viên</span>
+          <span class="inline-block w-3 h-3 rounded-full bg-emerald-500 live-dot"></span>
+          <span id="syncStatusText" class="text-xs font-bold uppercase tracking-wider text-emerald-700">Đang kết nối máy chủ Live...</span>
+          <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-xs font-mono font-bold" id="roomCodeBadge">MÃ PHÒNG: ----</span>
         </div>
-        <h1 class="text-2xl md:text-3xl font-extrabold text-slate-900 mt-1">🎮 GAME: KÍCH HOẠT AI AGENT</h1>
+        <h1 class="text-2xl md:text-3xl font-black text-slate-900 mt-1">🎮 GAME: KÍCH HOẠT AI AGENT</h1>
       </div>
+
       <div class="flex flex-wrap items-center gap-2">
-        <button onclick="toggleHostSound()" id="hostSoundBtn" class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-sm border border-indigo-200">
-          🔊 Âm thanh Live: BẬT
+        <button onclick="toggleHostMusic()" id="hostMusicBtn" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs border border-amber-300 shadow-xs">
+          🎵 Nhạc nền & Hiệu ứng: BẬT
         </button>
-        <button onclick="openAnswerModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow">
+        <button onclick="openAnswerModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow">
           ✅ Mở Đáp án Chuẩn
         </button>
-        <button onclick="clearLeaderboard()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-sm border border-rose-200">
-          🗑️ Xóa BXH (Lượt mới)
+        <button onclick="newRoomSession()" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs border border-rose-200">
+          🔄 Tạo Lượt Chơi Mới
         </button>
       </div>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- CỘT TRÁI: MÃ QR & HƯỚNG DẪN -->
+      <!-- CỘT TRÁI: MÃ QR & TRẠNG THÁI THỨC TỈNH -->
       <div class="lg:col-span-5 pearl-card rounded-2xl p-5 flex flex-col justify-between">
         <div>
-          <h2 class="text-lg font-extrabold text-slate-800 mb-3">📱 HƯỚNG DẪN HỌC SINH THAM GIA</h2>
-          <ol class="space-y-2 text-sm text-slate-700 font-medium mb-4">
-            <li>1️⃣ <b>Quét mã QR</b> bên dưới bằng camera điện thoại</li>
-            <li>2️⃣ <b>Nhập tên nhóm</b> và bấm Bắt đầu tính giờ</li>
-            <li>3️⃣ <b>Sắp xếp 6 bước + vòng lặp</b> & xử lý 3 Thẻ sự cố</li>
-            <li>4️⃣ Nhấn <b>NỘP BÀI</b> để ghi danh lên Bảng xếp hạng</li>
+          <h2 class="text-base font-extrabold text-slate-800 mb-2">📱 QUÉT MÃ QR ĐỂ VÀO ĐẤU TRƯỜNG</h2>
+          <ol class="space-y-1.5 text-xs text-slate-700 font-medium mb-3">
+            <li>1️⃣ <b>Quét mã QR</b> bằng camera điện thoại (vào thẳng giao diện nhóm)</li>
+            <li>2️⃣ <b>Nhập tên nhóm</b> & bấm <b>Bắt đầu tính giờ</b></li>
+            <li>3️⃣ <b>Lắp 7 bước quy trình</b> + <b>Xử lý 3 Thẻ sự cố</b> $\rightarrow$ Bấm <b>NỘP BÀI</b></li>
           </ol>
 
           <div class="bg-white rounded-2xl p-4 border-2 border-indigo-100 flex flex-col items-center shadow-inner">
-            <img id="qrImage" src="" alt="QR Tham gia Game" class="w-52 h-52 object-contain rounded-lg" />
-            <div class="mt-2 text-xs text-slate-500 text-center break-all" id="playerUrlText"></div>
-            <div class="flex gap-2 mt-3 w-full">
-              <button onclick="zoomQR()" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">
-                🔍 Phóng to QR
-              </button>
-              <button onclick="copyPlayerLink()" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs">
-                📋 Sao chép Link HS
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- TRẠNG THÁI ROBOT SÂN KHẤU -->
-        <div id="hostRobotBox" class="mt-4 p-4 rounded-xl bg-slate-100 border border-slate-200 flex items-center gap-4 transition-all">
-          <div id="hostRobotIcon" class="text-4xl">🤖</div>
-          <div>
-            <div id="hostRobotStatus" class="text-xs font-extrabold uppercase text-slate-500">TRẠNG THÁI: OFFLINE (CHỜ NHÓM KÍCH HOẠT)</div>
-            <div id="hostRobotDesc" class="text-sm font-semibold text-slate-700">Chưa có nhóm nào hoàn thành quy trình chuẩn 100 điểm.</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- CỘT PHẢI: BẢNG XẾP HẠNG LIVE -->
-      <div class="lg:col-span-7 pearl-card rounded-2xl p-5 flex flex-col">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-lg font-extrabold text-slate-800">🏆 BẢNG XẾP HẠNG TRỰC TIẾP (LIVE)</h2>
-          <span id="teamCountBadge" class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">0 nhóm tham gia</span>
-        </div>
-
-        <div class="overflow-x-auto flex-1">
-          <table class="w-full text-left border-collapse">
-            <thead>
-              <tr class="border-b-2 border-slate-200 text-xs uppercase text-slate-500">
-                <th class="py-2 px-2">Hạng</th>
-                <th class="py-2 px-2">Tên Nhóm</th>
-                <th class="py-2 px-2">Trạng thái</th>
-                <th class="py-2 px-2 text-right">Điểm</th>
-                <th class="py-2 px-2 text-right">Thời gian</th>
-              </tr>
-            </thead>
-            <tbody id="leaderboardBody" class="divide-y divide-slate-100 text-sm">
-              <tr>
-                <td colspan="5" class="py-12 text-center text-slate-400">
-                  Đang chờ các nhóm quét mã QR và nhập tên...
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       GIAO DIỆN 2: MÀN HÌNH HỌC SINH (PLAYER VIEW - KHÓA ĐÁP ÁN)
-       ========================================================= -->
-  <div id="playerView" class="hidden max-w-xl mx-auto pb-10">
-    <!-- BƯỚC 1: ĐĂNG NHẬP TÊN NHÓM -->
-    <div id="playerLoginCard" class="pearl-card rounded-3xl p-6 md:p-8 mt-6 text-center">
-      <div class="text-5xl mb-3">🤖</div>
-      <span class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-extrabold uppercase">Khu vực thi đấu Học sinh</span>
-      <h1 class="text-2xl font-extrabold text-slate-900 mt-2">KÍCH HOẠT AI AGENT</h1>
-      <p class="text-sm text-slate-600 mt-1 mb-6">Nhập tên nhóm của bạn để bắt đầu tính giờ và mở khóa các mảnh ghép quy trình.</p>
-
-      <input id="teamNameInput" type="text" maxlength="25" placeholder="Ví dụ: Nhóm 1 - Siêu Trí Tuệ"
-        class="w-full px-4 py-3.5 rounded-2xl border-2 border-indigo-200 focus:border-indigo-500 focus:outline-none text-center font-bold text-slate-900 text-base bg-white mb-4" />
-
-      <button onclick="startPlayerGame()" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base shadow-lg transition">
-        🚀 BẮT ĐẦU TÍNH GIỜ
-      </button>
-    </div>
-
-    <!-- BƯỚC 2: KHU VỰC LẮP RÁP & XỬ LÝ SỰ CỐ -->
-    <div id="playerGameCard" class="hidden space-y-4">
-      <!-- Thanh trạng thái nhóm & đồng hồ -->
-      <div class="pearl-card rounded-2xl p-3.5 flex items-center justify-between sticky top-2 z-30">
-        <div>
-          <div class="text-xs text-slate-500 font-semibold">Đang thi đấu:</div>
-          <div id="displayTeamName" class="font-extrabold text-indigo-700 text-sm">Nhóm 1</div>
-        </div>
-        <div class="flex items-center gap-3">
-          <div class="px-3 py-1 rounded-xl bg-amber-100 text-amber-900 font-mono font-extrabold text-base" id="playerTimer">
-            00:00.0s
-          </div>
-          <button onclick="togglePlayerSound()" id="playerSoundBtn" class="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-base">
-            🔊
-          </button>
-        </div>
-      </div>
-
-      <!-- PHẦN A: LẮP RÁP 6 MẢNH GHÉP + VÒNG LẶP -->
-      <div class="pearl-card rounded-2xl p-4">
-        <div class="flex items-center justify-between mb-2">
-          <h2 class="font-extrabold text-slate-800 text-sm">🧩 PHẦN 1: SẮP XẾP QUY TRÌNH (7 BƯỚC)</h2>
-          <button onclick="resetSelectedSteps()" class="text-xs font-bold text-rose-600 hover:underline">↺ Xóa xếp lại</button>
-        </div>
-        <p class="text-xs text-slate-600 mb-3">Chạm lần lượt vào các mảnh ghép bên dưới theo đúng thứ tự hoạt động của AI Agent (bao gồm cả vị trí <b>Vòng lặp quay lại</b>):</p>
-
-        <!-- Khay 7 vị trí đã chọn -->
-        <div id="selectedSlots" class="space-y-2 mb-4 bg-slate-50/90 p-3 rounded-xl border border-dashed border-indigo-300 min-h-[120px]">
-          <div class="text-xs text-slate-400 text-center py-6">Chưa chọn mảnh ghép nào. Hãy bấm vào các thẻ bên dưới!</div>
-        </div>
-
-        <!-- Kho mảnh ghép xáo trộn -->
-        <div id="shuffledPool" class="grid grid-cols-1 gap-2"></div>
-      </div>
-
-      <!-- PHẦN B: 3 THẺ SỰ CỐ -->
-      <div class="pearl-card rounded-2xl p-4 space-y-4">
-        <h2 class="font-extrabold text-slate-800 text-sm">⚡ PHẦN 2: XỬ LÝ TÌNH HUỐNG SỰ CỐ</h2>
-
-        <!-- Thẻ 1 -->
-        <div class="p-3 rounded-xl bg-white border border-slate-200">
-          <div class="text-xs font-bold text-rose-600 mb-1">Thẻ sự cố 1: Không tìm được quán trà sữa phù hợp.</div>
-          <div class="text-xs text-slate-700 font-semibold mb-2">AI Agent làm gì tiếp theo?</div>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="selectIncident(1, 'A', this)" class="inc-btn-1 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left hover:bg-indigo-50">A. Kết thúc</button>
-            <button type="button" onclick="selectIncident(1, 'B', this)" class="inc-btn-1 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left hover:bg-indigo-50">B. Quay lại tìm tiếp</button>
-          </div>
-        </div>
-
-        <!-- Thẻ 2 -->
-        <div class="p-3 rounded-xl bg-white border border-slate-200">
-          <div class="text-xs font-bold text-rose-600 mb-1">Thẻ sự cố 2: Chi phí vượt ngân sách.</div>
-          <div class="text-xs text-slate-700 font-semibold mb-2">AI Agent làm gì tiếp theo?</div>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="selectIncident(2, 'A', this)" class="inc-btn-2 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left hover:bg-indigo-50">A. Báo lỗi</button>
-            <button type="button" onclick="selectIncident(2, 'B', this)" class="inc-btn-2 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left hover:bg-indigo-50">B. Tìm phương án khác</button>
-          </div>
-        </div>
-
-        <!-- Thẻ 3 -->
-        <div class="p-3 rounded-xl bg-white border border-slate-200">
-          <div class="text-xs font-bold text-rose-600 mb-1">Thẻ sự cố 3: Thông tin chưa đủ.</div>
-          <div class="text-xs text-slate-700 font-semibold mb-2">AI Agent làm gì tiếp theo?</div>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="selectIncident(3, 'A', this)" class="inc-btn-3 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left hover:bg-indigo-50">A. Dừng lại</button>
-            <button type="button" onclick="selectIncident(3, 'B', this)" class="inc-btn-3 py-2 px-3 rounded-lg border border-slate-200 text-xs font-bold text-left hover:bg-indigo-50">B. Tìm thêm dữ liệu</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- NÚT NỘP BÀI -->
-      <button onclick="submitPlayerAnswer()" class="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-xl transition">
-        🚀 NỘP BÀI LÊN BẢNG XẾP HẠNG
-      </button>
-    </div>
-
-    <!-- BƯỚC 3: KẾT QUẢ SAU KHI NỘP (CHỈ HIỆN ĐIỂM SỐ CỦA NHÓM, KHÔNG LỘ ĐÁP ÁN CHI TIẾT CHO NHÓM KHÁC CHÉP) -->
-    <div id="playerResultCard" class="hidden pearl-card rounded-3xl p-6 text-center mt-6">
-      <div id="resEmoji" class="text-6xl mb-3">🤖</div>
-      <div id="resBadge" class="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold uppercase">ĐÃ GHI NHẬN KẾT QUẢ</div>
-      <h2 id="resTitle" class="text-2xl font-extrabold text-slate-900 mt-2">Hoàn thành bài thi!</h2>
-      <p id="resDesc" class="text-sm text-slate-600 mt-1 mb-5">Kết quả của nhóm bạn đã hiển thị trên màn hình máy chiếu của Giáo viên.</p>
-
-      <div class="grid grid-cols-2 gap-3 mb-5">
-        <div class="p-4 rounded-2xl bg-indigo-50 border border-indigo-100">
-          <div class="text-xs text-indigo-600 font-bold">ĐIỂM SỐ ĐẠT ĐƯỢC</div>
-          <div id="resScore" class="text-3xl font-extrabold text-indigo-900 mt-1">100/100</div>
-        </div>
-        <div class="p-4 rounded-2xl bg-amber-50 border border-amber-100">
-          <div class="text-xs text-amber-600 font-bold">THỜI GIAN HOÀN THÀNH</div>
-          <div id="resTime" class="text-3xl font-extrabold text-amber-900 mt-1">00:18.4s</div>
-        </div>
-      </div>
-
-      <div class="p-3 rounded-xl bg-slate-100 text-xs text-slate-600">
-        👀 Hãy quan sát màn hình Giáo viên để xem thứ hạng và sơ đồ đáp án chuẩn khi cả lớp hoàn thành nhé!
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL PHÓNG TO QR (CHỈ GIÁO VIÊN) -->
-  <div id="qrModal" class="hidden fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
-    <div class="bg-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl" onclick="event.stopPropagation()">
-      <h3 class="font-extrabold text-lg text-slate-900 mb-2">📱 QUÉT MÃ ĐỂ VÀO GAME</h3>
-      <img id="qrModalImg" src="" class="w-72 h-72 mx-auto object-contain" />
-      <p class="text-xs text-slate-500 mt-2">Học sinh quét mã sẽ vào thẳng giao diện Nhập tên nhóm</p>
-      <button onclick="document.getElementById('qrModal').classList.add('hidden')" class="mt-4 w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm">Đóng</button>
-    </div>
-  </div>
-
-  <!-- MODAL SƠ ĐỒ ĐÁP ÁN CHUẨN (CHỈ GIÁO VIÊN MỞ CUỐI GIỜ) -->
-  <div id="answerModal" class="hidden fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
-    <div class="bg-white rounded-3xl p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl" onclick="event.stopPropagation()">
-      <div class="flex justify-between items-center border-b pb-3 mb-4">
-        <h3 class="font-extrabold text-lg text-emerald-700">✅ SƠ ĐỒ ĐÁP ÁN CHUẨN AI AGENT</h3>
-        <button onclick="document.getElementById('answerModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
-      </div>
-      <div class="space-y-2 text-center text-sm font-bold">
-        <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">1. 🎯 Nhận mục tiêu</div>
-        <div>↓</div>
-        <div class="p-2.5 rounded-xl bg-purple-50 border border-purple-200">2. 🧠 Lập kế hoạch</div>
-        <div>↓</div>
-        <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">3. 🛠️ Tìm kiếm thông tin</div>
-        <div>↓</div>
-        <div class="p-2.5 rounded-xl bg-sky-50 border border-sky-200">4. 💾 Ghi nhớ kết quả</div>
-        <div>↓</div>
-        <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200">5. ✅ Đánh giá kết quả</div>
-        <div>↓</div>
-        <div class="p-3 rounded-xl bg-rose-50 border-2 border-dashed border-rose-300 text-rose-800">
-          6. ↺ Đã đạt mục tiêu? (Chưa đạt &rarr; Quay lại lập kế hoạch / tìm kiếm thêm)
-        </div>
-        <div>↓ (Đã đạt)</div>
-        <div class="p-2.5 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-900">7. 🏆 Hoàn thành nhiệm vụ</div>
-      </div>
-      <div class="mt-4 p-3 rounded-xl bg-slate-50 text-xs text-slate-700">
-        <b>Đáp án 3 Thẻ sự cố:</b> Thẻ 1 (<b>B</b> - Quay lại tìm tiếp) • Thẻ 2 (<b>B</b> - Tìm phương án khác) • Thẻ 3 (<b>B</b> - Tìm thêm dữ liệu).
-      </div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       LOGIC ĐỒNG BỘ FIREBASE & ÂM THANH WEB AUDIO API
-       ========================================================= -->
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getFirestore, collection, doc, setDoc, onSnapshot, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-
-    // Cấu hình Firebase mặc định phục vụ đồng bộ lớp học
-    const firebaseConfig = {
-      apiKey: "AIzaSyDemoKeyForClassroomSync12345",
-      authDomain: "ai-agent-classroom.firebaseapp.com",
-      projectId: "ai-agent-classroom",
-      storageBucket: "ai-agent-classroom.appspot.com",
-      messagingSenderId: "1234567890",
-      appId: "1:1234567890:web:abcdef123456"
-    };
-
-    let db = null;
-    let useLocalFallback = false;
-    try {
-      const app = initializeApp(firebaseConfig);
-      db = getFirestore(app);
-    } catch (e) {
-      useLocalFallback = true;
-    }
-
-    // XÁC ĐỊNH CHẾ ĐỘ QUA THAM SỐ URL (?mode=player)
-    const urlParams = new URLSearchParams(window.location.search);
-    const isPlayerMode = urlParams.get('mode') === 'player';
-
-    // DỮ LIỆU MẢNH GHÉP
-    const CORRECT_SEQUENCE = [
-      { id: 'goal', label: '🎯 Nhận mục tiêu' },
-      { id: 'plan', label: '🧠 Lập kế hoạch' },
-      { id: 'tool', label: '🛠️ Tìm kiếm thông tin' },
-      { id: 'mem',  label: '💾 Ghi nhớ kết quả' },
-      { id: 'eval', label: '✅ Đánh giá kết quả' },
-      { id: 'loop', label: '↺ Vòng lặp: Chưa đạt → Quay lại lập kế hoạch / tìm thêm' },
-      { id: 'done', label: '🏆 Hoàn thành nhiệm vụ' }
-    ];
-
-    let selectedSteps = [];
-    let incidentAnswers = { 1: null, 2: null, 3: null };
-    let playerTeamId = null;
-    let playerTeamName = "";
-    let startTime = 0;
-    let timerInterval = null;
-    let playerSoundOn = true;
-    let hostSoundOn = true;
-
-    // WEB AUDIO API SYNTHESIZER
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    function playTone(freq, type = 'sine', duration = 0.12, vol = 0.15) {
-      if ((isPlayerMode && !playerSoundOn) || (!isPlayerMode && !hostSoundOn)) return;
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + duration);
-    }
-
-    // KHỞI TẠO GIAO DIỆN THEO VAI TRÒ
-    if (isPlayerMode) {
-      document.getElementById('playerView').classList.remove('hidden');
-      // Xóa sạch modal đáp án khỏi DOM ở giao diện học sinh để đảm bảo bảo mật
-      document.getElementById('answerModal')?.remove();
-      document.getElementById('hostView')?.remove();
-    } else {
-      document.getElementById('hostView').classList.remove('hidden');
-      document.getElementById('playerView')?.remove();
-      setupHostQR();
-      listenLeaderboard();
-    }
-
-    // ==========================================
-    // LOGIC MÀN HÌNH GIÁO VIÊN (HOST)
-    // ==========================================
-    function setupHostQR() {
-      // Tạo link chuẩn luôn gắn ?mode=player
-      const baseUrl = window.location.origin + window.location.pathname;
-      const playerUrl = `${baseUrl}?mode=player`;
-      const qrApi = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(playerUrl)}`;
-      document.getElementById('qrImage').src = qrApi;
-      document.getElementById('qrModalImg').src = qrApi;
-      document.getElementById('playerUrlText').innerText = playerUrl;
-    }
-
-    window.zoomQR = () => document.getElementById('qrModal').classList.remove('hidden');
-    window.openAnswerModal = () => document.getElementById('answerModal').classList.remove('hidden');
-    window.copyPlayerLink = () => {
-      const link = document.getElementById('playerUrlText').innerText;
-      navigator.clipboard.writeText(link);
-      showHostToast("📋 Đã sao chép link dành riêng cho Học sinh!");
-    };
-    window.toggleHostSound = () => {
-      hostSoundOn = !hostSoundOn;
-      document.getElementById('hostSoundBtn').innerText = hostSoundOn ? "🔊 Âm thanh Live: BẬT" : "🔇 Âm thanh Live: TẮT";
-    };
-
-    function showHostToast(msg) {
-      const box = document.getElementById('toastContainer');
-      const item = document.createElement('div');
-      item.className = "toast-item bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl text-xs font-bold border border-slate-700";
-      item.innerText = msg;
-      box.appendChild(item);
-      setTimeout(() => item.remove(), 4000);
-    }
-
-    let knownTeams = new Map();
-    function listenLeaderboard() {
-      const renderRows = (teams) => {
-        document.getElementById('teamCountBadge').innerText = `${teams.length} nhóm tham gia`;
-        const tbody = document.getElementById('leaderboardBody');
-        if (teams.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="5" class="py-12 text-center text-slate-400">Đang chờ các nhóm quét mã QR và nhập tên...</td></tr>`;
-          return;
-        }
-
-        // Sắp xếp: Đã nộp lên trước -> Điểm cao nhất -> Thời gian ngắn nhất
-        teams.sort((a, b) => {
-          if (a.status !== b.status) return a.status === 'done' ? -1 : 1;
-          if (b.score !== a.score) return b.score - a.score;
-          return (a.timeMs || 999999) - (b.timeMs || 999999);
-        });
-
-        // Kiểm tra có nhóm đạt 100đ để bật Robot sân khấu
-        const hasWinner = teams.some(t => t.status === 'done' && t.score === 100);
-        if (hasWinner) {
-          const rBox = document.getElementById('hostRobotBox');
-          rBox.className = "mt-4 p-4 rounded-xl bg-emerald-50 border-2 border-emerald-400 flex items-center gap-4 transition-all";
-          document.getElementById('hostRobotIcon').innerText = "🤖⚡";
-          document.getElementById('hostRobotStatus').innerText = "TRẠNG THÁI: ONLINE • ĐÃ KÍCH HOẠT!";
-          document.getElementById('hostRobotStatus').className = "text-xs font-extrabold uppercase text-emerald-700";
-          document.getElementById('hostRobotDesc').innerText = "AI Agent đã thức dậy và sẵn sàng thực thi nhiệm vụ!";
-        }
-
-        tbody.innerHTML = teams.map((t, idx) => {
-          const medal = t.status === 'done' ? (idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`) : '⏳';
-          const statusBadge = t.status === 'done'
-            ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">✅ Đã nộp</span>`
-            : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">⏳ Đang xếp...</span>`;
-          const timeStr = t.status === 'done' ? `${(t.timeMs / 1000).toFixed(1)}s` : '--';
-          return `
-            <tr class="${idx === 0 && t.status === 'done' ? 'bg-amber-50/70 font-bold' : ''}">
-              <td class="py-3 px-2 text-base">${medal}</td>
-              <td class="py-3 px-2 font-bold text-slate-900">${t.name}</td>
-              <td class="py-3 px-2">${statusBadge}</td>
-              <td class="py-3 px-2 text-right font-extrabold text-indigo-700">${t.status === 'done' ? t.score + 'đ' : '-'}</td>
-              <td class="py-3 px-2 text-right font-mono text-xs text-slate-600">${timeStr}</td>
-            </tr>
-          `;
-        }).join('');
-      };
-
-      // Đồng bộ qua Firestore + LocalStorage fallback
-      if (db && !useLocalFallback) {
-        onSnapshot(collection(db, "ai_agent_game_rooms"), (snap) => {
-          const list = [];
-          snap.forEach(d => {
-            const data = d.data();
-            list.push(data);
-            const prev = knownTeams.get(d.id);
-            if (!prev) {
-              playTone(587.33, 'sine', 0.15);
-              showHostToast(`⚡ ${data.name} vừa vào phòng!`);
-            } else if (prev.status !== 'done' && data.status === 'done') {
-              playTone(880, 'triangle', 0.25);
-              showHostToast(`🏆 ${data.name} đã nộp bài: ${data.score}đ (${(data.timeMs/1000).toFixed(1)}s)`);
-            }
-            knownTeams.set(d.id, data);
-          });
-          renderRows(list);
-        }, () => {
-          useLocalFallback = true;
-          setInterval(() => {
-            const local = JSON.parse(localStorage.getItem('ai_agent_teams') || '[]');
-            renderRows(local);
-          }, 1000);
-        });
-      }
-    }
-
-    window.clearLeaderboard = async () => {
-      if (!confirm("Xóa toàn bộ kết quả trên Bảng xếp hạng để bắt đầu lượt chơi mới?")) return;
-      knownTeams.clear();
-      localStorage.removeItem('ai_agent_teams');
-      if (db && !useLocalFallback) {
-        const snap = await getDocs(collection(db, "ai_agent_game_rooms"));
-        snap.forEach(d => deleteDoc(doc(db, "ai_agent_game_rooms", d.id)));
-      }
-      showHostToast("🗑️ Đã làm mới Bảng xếp hạng!");
-    };
-
-    // ==========================================
-    // LOGIC MÀN HÌNH HỌC SINH (PLAYER)
-    // ==========================================
-    window.togglePlayerSound = () => {
-      playerSoundOn = !playerSoundOn;
-      document.getElementById('playerSoundBtn').innerText = playerSoundOn ? "🔊" : "🔇";
-    };
-
-    async function syncPlayerState(payload) {
-      // Lưu đồng thời Firestore & LocalStorage
-      const local = JSON.parse(localStorage.getItem('ai_agent_teams') || '[]');
-      const idx = local.findIndex(x => x.id === payload.id);
-      if (idx >= 0) local[idx] = payload; else local.push(payload);
-      localStorage.setItem('ai_agent_teams', JSON.stringify(local));
-
-      if (db && !useLocalFallback) {
-        try {
-          await setDoc(doc(db, "ai_agent_game_rooms", payload.id), payload);
-        } catch (e) {}
-      }
-    }
-
-    window.startPlayerGame = () => {
-      const input = document.getElementById('teamNameInput').value.trim();
-      if (!input) {
-        alert("Vui lòng nhập tên nhóm trước khi bắt đầu!");
-        return;
-      }
-      playerTeamName = input;
-      playerTeamId = 'team_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-      playTone(523.25, 'sine', 0.15);
-      setTimeout(() => playTone(659.25, 'sine', 0.2), 100);
-
-      document.getElementById('playerLoginCard').classList.add('hidden');
-      document.getElementById('playerGameCard').classList.remove('hidden');
-      document.getElementById('displayTeamName').innerText = playerTeamName;
-
-      renderShuffledPool();
-      startTime = Date.now();
-      timerInterval = setInterval(() => {
-        const elapsed = (Date.now() - startTime) / 1000;
-        document.getElementById('playerTimer').innerText = elapsed.toFixed(1) + 's';
-      }, 100);
-
-      syncPlayerState({
-        id: playerTeamId,
-        name: playerTeamName,
-        status: 'playing',
-        score: 0,
-        timeMs: 0
-      });
-    };
-
-    function renderShuffledPool() {
-      const pool = [...CORRECT_SEQUENCE].sort(() => Math.random() - 0.5);
-      const container = document.getElementById('shuffledPool');
-      container.innerHTML = pool.map(item => `
-        <button type="button" id="pool_${item.id}" onclick="pickStep('${item.id}')"
-          class="piece-btn w-full p-3 rounded-xl bg-white border-2 border-slate-200 hover:border-indigo-400 text-left font-bold text-xs text-slate-800 shadow-sm flex items-center justify-between">
-          <span>${item.label}</span>
-          <span class="text-indigo-500 font-extrabold">+ Chọn</span>
-        </button>
-      `).join('');
-    }
-
-    window.pickStep = (id) => {
-      if (selectedSteps.includes(id)) return;
-      playTone(600, 'triangle', 0.08);
-      selectedSteps.push(id);
-      const btn = document.getElementById('pool_' + id);
-      if (btn) btn.classList.add('opacity-30', 'pointer-events-none');
-      renderSelectedSlots();
-    };
-
-    window.resetSelectedSteps = () => {
-      playTone(300, 'sawtooth', 0.1);
-      selectedSteps = [];
-      document.querySelectorAll('[id^="pool_"]').forEach(el => el.classList.remove('opacity-30', 'pointer-events-none'));
-      renderSelectedSlots();
-    };
-
-    function renderSelectedSlots() {
-      const box = document.getElementById('selectedSlots');
-      if (selectedSteps.length === 0) {
-        box.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Chưa chọn mảnh ghép nào. Hãy bấm vào các thẻ bên dưới!</div>`;
-        return;
-      }
-      box.innerHTML = selectedSteps.map((id, i) => {
-        const obj = CORRECT_SEQUENCE.find(x => x.id === id);
-        return `
-          <div class="p-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center justify-between shadow">
-            <span>Bước ${i + 1}: ${obj.label}</span>
-            <span class="text-indigo-200 text-[10px]">✓</span>
-          </div>
-        `;
-      }).join('');
-    }
-
-    window.selectIncident = (qNum, ans, btnEl) => {
-      playTone(520, 'sine', 0.08);
-      incidentAnswers[qNum] = ans;
-      document.querySelectorAll(`.inc-btn-${qNum}`).forEach(b => {
-        b.classList.remove('bg-indigo-600', 'text-white', 'border-indigo-600');
-        b.classList.add('border-slate-200');
-      });
-      btnEl.classList.remove('border-slate-200');
-      btnEl.classList.add('bg-indigo-600', 'text-white', 'border-indigo-600');
-    };
-
-    window.submitPlayerAnswer = async () => {
-      if (selectedSteps.length < 7) {
-        alert("Nhóm bạn chưa xếp đủ 7 bước quy trình!");
-        return;
-      }
-      if (!incidentAnswers[1] || !incidentAnswers[2] || !incidentAnswers[3]) {
-        alert("Nhóm bạn chưa trả lời đủ 3 Thẻ sự cố ở Phần 2!");
-        return;
-      }
-
-      clearInterval(timerInterval);
-      const timeMs = Date.now() - startTime;
-
-      // Chấm điểm thang 100 (70 điểm quy trình + 30 điểm 3 thẻ sự cố)
-      let correctCount = 0;
-      CORRECT_SEQUENCE.forEach((item, idx) => {
-        if (selectedSteps[idx] === item.id) correctCount++;
-      });
-      let score = Math.round((correctCount / 7) * 70);
-      if (incidentAnswers[1] === 'B') score += 10;
-      if (incidentAnswers[2] === 'B') score += 10;
-      if (incidentAnswers[3] === 'B') score += 10;
-
-      // Âm thanh hoàn thành
-      playTone(523.25, 'triangle', 0.15);
-      setTimeout(() => playTone(659.25, 'triangle', 0.15), 120);
-      setTimeout(() => playTone(783.99, 'triangle', 0.3), 240);
-
-      await syncPlayerState({
-        id: playerTeamId,
-        name: playerTeamName,
-        status: 'done',
-        score: score,
-        timeMs: timeMs
-      });
-
-      document.getElementById('playerGameCard').classList.add('hidden');
-      document.getElementById('playerResultCard').classList.remove('hidden');
-      document.getElementById('resScore').innerText = `${score}/100`;
-      document.getElementById('resTime').innerText = `${(timeMs / 1000).toFixed(1)}s`;
-      if (score === 100) {
-        document.getElementById('resEmoji').innerText = "🤖⚡";
-        document.getElementById('resTitle').innerText = "KÍCH HOẠT THÀNH CÔNG 100%!";
-      }
-    };
-  </script>
-</body>
-</html>
+            <img id="qrImage" src="" alt="QR Tham gia Game" class="w-48 h-48 object-contain rounded-lg" />
+            <div
